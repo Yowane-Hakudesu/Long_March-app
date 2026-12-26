@@ -2,29 +2,29 @@ import 'package:flutter/material.dart';
 import '../models/loji_models.dart';
 
 class RedTechTheme {
-  static const Color obsidian = Color(0xFF0B0A0C);
-  static const Color surface = Color(0xFF130E11);
-  static const Color surfaceElevated = Color(0xFF1B1317);
-  static const Color border = Color(0xFF331A22);
-  static const Color borderSoft = Color(0xFF241319);
+  static const Color obsidian = Color(0xFF060405);
+  static const Color surface = Color(0xFF0E090B);
+  static const Color surfaceElevated = Color(0xFF170F12);
+  static const Color border = Color(0xFF471A25);
+  static const Color borderSoft = Color(0xFF281016);
 
   static const Color crimson = Color(0xFFE11D48);
-  static const Color signalRed = Color(0xFFFF2E43);
+  static const Color signalRed = Color(0xFFFF243D);
   static const Color warmAmber = Color(0xFFF59E0B);
   static const Color terminalGreen = Color(0xFF10B981);
 
-  static const Color textPrimary = Color(0xFFF5F0F2);
-  static const Color textSecondary = Color(0xFFA8989E);
-  static const Color textMuted = Color(0xFF6F5E64);
+  static const Color textPrimary = Color(0xFFF5ECEF);
+  static const Color textSecondary = Color(0xFFB39EA4);
+  static const Color textMuted = Color(0xFF6F565E);
 
   static Color accentForRoute(LojiRouteMode route) {
     switch (route) {
       case LojiRouteMode.quantum:
         return crimson;
       case LojiRouteMode.servant:
-        return const Color(0xFFFB7185);
+        return const Color(0xFFFF5C77);
       case LojiRouteMode.entity:
-        return const Color(0xFFFF1E38);
+        return const Color(0xFFFF1832);
     }
   }
 
@@ -52,32 +52,32 @@ class RedTechTheme {
         color: surface,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(4),
           side: const BorderSide(color: borderSoft, width: 1),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surfaceElevated,
-        hintStyle: const TextStyle(color: textMuted, fontSize: 13),
+        hintStyle: const TextStyle(color: textMuted, fontSize: 12.5, fontFamily: 'monospace'),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(4),
           borderSide: const BorderSide(color: border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(4),
           borderSide: const BorderSide(color: borderSoft),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: accent, width: 1.4),
+          borderRadius: BorderRadius.circular(4),
+          borderSide: BorderSide(color: accent, width: 1.3),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
       dividerColor: borderSoft,
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: surfaceElevated,
-        contentTextStyle: TextStyle(color: textPrimary),
+        contentTextStyle: TextStyle(color: textPrimary, fontFamily: 'monospace', fontSize: 12),
         behavior: SnackBarBehavior.floating,
       ),
     );

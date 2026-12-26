@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/loji_models.dart';
+import '../services/file_transfer_service.dart';
 import '../theme/red_tech_theme.dart';
 import '../widgets/crt_scanline_overlay.dart';
+import '../widgets/hud_frame.dart';
 import '../widgets/loji_message_bubble.dart';
 
 class CompanionScreen extends StatefulWidget {
@@ -12,9 +15,10 @@ class CompanionScreen extends StatefulWidget {
   final bool apiConfigured;
   final bool autoSpeak;
   final bool isListening;
+  final String modelName;
   final ValueChanged<LojiOutfitMode> onOutfitChanged;
   final ValueChanged<LojiRouteMode> onRouteChanged;
-  final ValueChanged<String> onSendQuick;
+  final void Function(String text, ChatAttachment? attachment) onSendQuick;
   final ValueChanged<String> onSpeakText;
   final VoidCallback onToggleAutoSpeak;
   final ValueChanged<void Function(String text, bool isFinal)> onToggleVoiceInput;
@@ -29,6 +33,7 @@ class CompanionScreen extends StatefulWidget {
     required this.apiConfigured,
     required this.autoSpeak,
     required this.isListening,
+    required this.modelName,
     required this.onOutfitChanged,
     required this.onRouteChanged,
     required this.onSendQuick,
@@ -45,7 +50,19 @@ class CompanionScreen extends StatefulWidget {
 class _CompanionScreenState extends State<CompanionScreen> {
   final _ctrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  final _fileService = FileTransferService();
   bool _compactFrame = false;
+  ChatAttachment? _pendingAttachment;
+  Timer? _clockTimer;
+  DateTime _now = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
 
   @override
   void didUpdateWidget(covariant CompanionScreen oldWidget) {
@@ -65,6 +82,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
 
   @override
   void dispose() {
+    _clockTimer?.cancel();
     _ctrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -72,9 +90,25 @@ class _CompanionScreenState extends State<CompanionScreen> {
 
   void _submit() {
     final text = _ctrl.text.trim();
-    if (text.isEmpty || widget.isGenerating) return;
+    if ((text.isEmpty && _pendingAttachment == null) || widget.isGenerating) return;
+    final att = _pendingAttachment;
     _ctrl.clear();
-    widget.onSendQuick(text);
+    setState(() => _pendingAttachment = null);
+    widget.onSendQuick(text.isEmpty ? '请分析我发给你的文件' : text, att);
+  }
+
+  Future<void> _pickFile() async {
+    try {
+      final att = await _fileService.pickTextFile();
+      if (att != null && mounted) {
+        setState(() => _pendingAttachment = att);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('文件读取失败: $e')),
+      );
+    }
   }
 
   void _cycleOutfit() {
@@ -94,11 +128,14 @@ class _CompanionScreenState extends State<CompanionScreen> {
     });
   }
 
+  String get _clockText =>
+      '${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
     final accent = RedTechTheme.accentForRoute(widget.route);
-    final frameHeight = _compactFrame ? 94.0 : 182.0;
-    final frameWidth = _compactFrame ? 76.0 : 144.0;
+    final frameHeight = _compactFrame ? 92.0 : 178.0;
+    final frameWidth = _compactFrame ? 74.0 : 140.0;
 
     return Scaffold(
       backgroundColor: RedTechTheme.obsidian,
@@ -117,90 +154,58 @@ class _CompanionScreenState extends State<CompanionScreen> {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 stops: [0.0, 0.34, 1.0],
-                colors: [
-                  Color(0xEC090607),
-                  Color(0x880B090A),
-                  Color(0xC2090607),
-                ],
+                colors: [Color(0xF0060405), Color(0x88080506), Color(0xCC060405)],
               ),
             ),
           ),
           SafeArea(
             child: Column(
               children: [
-                // Top Header + Framed CRT Wall Portrait ("领导人挂画")
+                // Sci-Fi Telemetry Header + Framed CRT Wall Portrait
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
                   decoration: BoxDecoration(
-                    color: const Color(0xD90E0A0C),
+                    color: const Color(0xE60B0708),
                     border: Border(
-                      bottom: BorderSide(color: accent.withValues(alpha: 0.45), width: 1),
+                      bottom: BorderSide(color: accent.withValues(alpha: 0.65), width: 1),
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
                   ),
                   child: Column(
                     children: [
+                      // Telemetry strip
                       Row(
                         children: [
                           Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: widget.apiConfigured
-                                  ? RedTechTheme.terminalGreen
-                                  : accent,
-                              shape: BoxShape.circle,
-                            ),
+                            width: 6,
+                            height: 6,
+                            color: widget.apiConfigured ? RedTechTheme.terminalGreen : accent,
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            '长征机 · ${widget.route.label}',
+                            'CPUPF // ${widget.route.shortLabel} · $_clockText',
                             style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              letterSpacing: 0.8,
                               color: RedTechTheme.textPrimary,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           const Spacer(),
-                          // Auto-TTS toggle button
                           InkWell(
                             onTap: widget.onToggleAutoSpeak,
-                            borderRadius: BorderRadius.circular(14),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: widget.autoSpeak
-                                    ? accent.withValues(alpha: 0.25)
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: widget.autoSpeak ? accent : RedTechTheme.borderSoft,
-                                ),
+                                color: widget.autoSpeak ? accent.withValues(alpha: 0.25) : Colors.transparent,
+                                border: Border.all(color: widget.autoSpeak ? accent : RedTechTheme.border),
                               ),
                               child: Row(
                                 children: [
-                                  Icon(
-                                    widget.autoSpeak
-                                        ? Icons.volume_up_rounded
-                                        : Icons.volume_off_rounded,
-                                    size: 13.5,
-                                    color: widget.autoSpeak ? Colors.white : RedTechTheme.textMuted,
-                                  ),
+                                  Icon(widget.autoSpeak ? Icons.volume_up_rounded : Icons.volume_off_rounded, size: 12.5, color: widget.autoSpeak ? Colors.white : RedTechTheme.textMuted),
                                   const SizedBox(width: 3),
-                                  Text(
-                                    widget.autoSpeak ? '朗读开' : '静音',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      color: widget.autoSpeak ? Colors.white : RedTechTheme.textMuted,
-                                    ),
-                                  ),
+                                  Text(widget.autoSpeak ? 'TTS ON' : 'MUTE', style: TextStyle(fontFamily: 'monospace', fontSize: 9.5, color: widget.autoSpeak ? Colors.white : RedTechTheme.textMuted)),
                                 ],
                               ),
                             ),
@@ -208,14 +213,12 @@ class _CompanionScreenState extends State<CompanionScreen> {
                           const SizedBox(width: 6),
                           InkWell(
                             onTap: () => setState(() => _compactFrame = !_compactFrame),
-                            borderRadius: BorderRadius.circular(14),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(border: Border.all(color: RedTechTheme.borderSoft)),
                               child: Icon(
-                                _compactFrame
-                                    ? Icons.unfold_more_rounded
-                                    : Icons.unfold_less_rounded,
-                                size: 17,
+                                _compactFrame ? Icons.unfold_more_rounded : Icons.unfold_less_rounded,
+                                size: 15,
                                 color: RedTechTheme.textSecondary,
                               ),
                             ),
@@ -223,58 +226,48 @@ class _CompanionScreenState extends State<CompanionScreen> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      // Framed Portrait with Animated CRT Moving Scanline Filter
+                      // Framed Portrait with HUD Corner Brackets + CRT Moving Scanlines
                       GestureDetector(
                         onTap: _cycleOutfit,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOutCubic,
-                          padding: const EdgeInsets.all(4.5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1A0E12),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFFD93848), width: 1.6),
-                            boxShadow: [
-                              BoxShadow(
-                                color: accent.withValues(alpha: 0.34),
-                                blurRadius: 18,
-                                spreadRadius: 1,
-                              ),
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.75),
-                                blurRadius: 10,
-                                offset: const Offset(0, 5),
-                              ),
-                            ],
-                          ),
-                          child: Container(
-                            width: frameWidth,
-                            height: frameHeight,
+                        child: HudFrame(
+                          color: accent,
+                          cornerLength: 14,
+                          strokeWidth: 2,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 260),
+                            curve: Curves.easeOutCubic,
+                            padding: const EdgeInsets.all(4),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF070506),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: const Color(0xFF5D1D28), width: 1.0),
+                              color: const Color(0xFF14090C),
+                              border: Border.all(color: accent.withValues(alpha: 0.4), width: 1),
+                              boxShadow: [
+                                BoxShadow(color: accent.withValues(alpha: 0.26), blurRadius: 16),
+                              ],
                             ),
-                            clipBehavior: Clip.antiAlias,
-                            child: CrtScanlineOverlay(
-                              scanlineOpacity: 0.32,
-                              barOpacity: 0.18,
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 350),
-                                child: Image.asset(
-                                  widget.outfit.assetPath,
-                                  key: ValueKey(widget.outfit.id),
-                                  fit: BoxFit.cover,
-                                  alignment: Alignment.topCenter,
-                                  width: frameWidth,
-                                  height: frameHeight,
+                            child: SizedBox(
+                              width: frameWidth,
+                              height: frameHeight,
+                              child: CrtScanlineOverlay(
+                                scanlineOpacity: 0.34,
+                                barOpacity: 0.2,
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 320),
+                                  child: Image.asset(
+                                    widget.outfit.assetPath,
+                                    key: ValueKey(widget.outfit.id),
+                                    fit: BoxFit.cover,
+                                    alignment: Alignment.topCenter,
+                                    width: frameWidth,
+                                    height: frameHeight,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 7),
+                      const SizedBox(height: 6),
+                      // Tactical Outfit Bar
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: LojiOutfitMode.values.map((mode) {
@@ -283,24 +276,19 @@ class _CompanionScreenState extends State<CompanionScreen> {
                             padding: const EdgeInsets.symmetric(horizontal: 3),
                             child: InkWell(
                               onTap: () => widget.onOutfitChanged(mode),
-                              borderRadius: BorderRadius.circular(12),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2.5),
                                 decoration: BoxDecoration(
-                                  color: selected
-                                      ? accent.withValues(alpha: 0.25)
-                                      : Colors.black.withValues(alpha: 0.35),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: selected ? accent : RedTechTheme.borderSoft,
-                                  ),
+                                  color: selected ? accent.withValues(alpha: 0.28) : Colors.black.withValues(alpha: 0.45),
+                                  border: Border.all(color: selected ? accent : RedTechTheme.borderSoft),
                                 ),
                                 child: Text(
-                                  mode.label,
+                                  selected ? '■ ${mode.label}' : mode.label,
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
                                     color: selected ? Colors.white : RedTechTheme.textSecondary,
-                                    fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                                    fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
                                   ),
                                 ),
                               ),
@@ -311,7 +299,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
                     ],
                   ),
                 ),
-                // Telegram-style chat stream
+                // Chat stream
                 Expanded(
                   child: widget.messages.isEmpty
                       ? ListView(
@@ -319,16 +307,15 @@ class _CompanionScreenState extends State<CompanionScreen> {
                           children: [
                             Center(
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                                 margin: const EdgeInsets.only(bottom: 10),
                                 decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.5),
-                                  borderRadius: BorderRadius.circular(12),
+                                  color: Colors.black.withValues(alpha: 0.65),
                                   border: Border.all(color: RedTechTheme.borderSoft),
                                 ),
-                                child: const Text(
-                                  '今日 · 长征机加密信道',
-                                  style: TextStyle(fontSize: 11, color: RedTechTheme.textSecondary),
+                                child: Text(
+                                  '// ENCRYPTED LINK · ${widget.modelName}',
+                                  style: const TextStyle(fontFamily: 'monospace', fontSize: 10, color: RedTechTheme.textMuted),
                                 ),
                               ),
                             ),
@@ -336,13 +323,13 @@ class _CompanionScreenState extends State<CompanionScreen> {
                               message: ChatMessage(
                                 id: 'welcome-static',
                                 role: 'assistant',
-                                content: widget.outfit.greeting,
+                                content: widget.outfit.greeting.split('|||').join('\n\n'),
                                 timestamp: DateTime.now(),
                                 outfit: widget.outfit,
                                 route: widget.route,
                               ),
                               accent: accent,
-                              onSpeak: () => widget.onSpeakText(widget.outfit.greeting),
+                              onSpeak: () => widget.onSpeakText(widget.outfit.greeting.replaceAll('|||', ' ')),
                             ),
                           ],
                         )
@@ -355,25 +342,50 @@ class _CompanionScreenState extends State<CompanionScreen> {
                             return LojiMessageBubble(
                               message: msg,
                               accent: accent,
-                              onSpeak: msg.role == 'assistant'
-                                  ? () => widget.onSpeakText(msg.content)
-                                  : null,
+                              onSpeak: msg.role == 'assistant' ? () => widget.onSpeakText(msg.content) : null,
                             );
                           },
                         ),
                 ),
-                // Telegram-style rounded composer bar + Voice Mic (STT) button
+                // Pending Attachment Bar
+                if (_pendingAttachment != null)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    color: const Color(0xFF1A0D12),
+                    child: Row(
+                      children: [
+                        Icon(Icons.attach_file_rounded, size: 15, color: accent),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${_pendingAttachment!.name} (${_pendingAttachment!.sizeLabel})',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: RedTechTheme.textPrimary),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => setState(() => _pendingAttachment = null),
+                          child: const Icon(Icons.close, size: 16, color: RedTechTheme.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                // Composer Bar: Mic (STT) + Paperclip (File Upload) + Sharp Sci-Fi Input + Send
                 Container(
-                  padding: const EdgeInsets.fromLTRB(10, 7, 10, 10),
-                  color: const Color(0xEB0E0A0C),
+                  padding: const EdgeInsets.fromLTRB(8, 7, 8, 9),
+                  decoration: const BoxDecoration(
+                    color: Color(0xF20B0708),
+                    border: Border(top: BorderSide(color: RedTechTheme.borderSoft)),
+                  ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Expanded(
                         child: Container(
                           decoration: BoxDecoration(
-                            color: const Color(0xFF1A1316),
-                            borderRadius: BorderRadius.circular(24),
+                            color: const Color(0xFF150D10),
+                            borderRadius: BorderRadius.circular(3),
                             border: Border.all(
                               color: widget.isListening ? RedTechTheme.signalRed : RedTechTheme.border,
                             ),
@@ -381,13 +393,20 @@ class _CompanionScreenState extends State<CompanionScreen> {
                           child: Row(
                             children: [
                               IconButton(
-                                tooltip: widget.isListening ? '停止语音识别' : '语音输入',
+                                visualDensity: VisualDensity.compact,
+                                tooltip: widget.isListening ? '停止聆听' : '语音输入',
                                 icon: Icon(
                                   widget.isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
-                                  size: 20,
+                                  size: 19,
                                   color: widget.isListening ? RedTechTheme.signalRed : accent,
                                 ),
                                 onPressed: _handleMic,
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: '发送文件给征酱',
+                                icon: const Icon(Icons.attach_file_rounded, size: 18, color: RedTechTheme.textSecondary),
+                                onPressed: _pickFile,
                               ),
                               Expanded(
                                 child: TextField(
@@ -402,43 +421,37 @@ class _CompanionScreenState extends State<CompanionScreen> {
                                     enabledBorder: InputBorder.none,
                                     focusedBorder: InputBorder.none,
                                     filled: false,
-                                    contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
                                     hintText: widget.isListening
-                                        ? '正在聆听语音…'
-                                        : (widget.apiConfigured
-                                            ? '消息（长征机）…'
-                                            : '发送消息…（先到「链路」填入 Key）'),
+                                        ? '正在聆听…'
+                                        : '输入指令 / 附带文件…',
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 6),
                             ],
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Material(
-                        color: widget.isGenerating ? RedTechTheme.border : accent,
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: widget.isGenerating ? null : _submit,
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: widget.isGenerating
-                                ? const Center(
-                                    child: SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  )
-                                : const Icon(Icons.send_rounded, size: 20, color: Colors.white),
+                      const SizedBox(width: 7),
+                      InkWell(
+                        onTap: widget.isGenerating ? null : _submit,
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: widget.isGenerating ? RedTechTheme.border : accent,
+                            borderRadius: BorderRadius.circular(3),
                           ),
+                          child: widget.isGenerating
+                              ? const Center(
+                                  child: SizedBox(
+                                    width: 17,
+                                    height: 17,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  ),
+                                )
+                              : const Icon(Icons.send_rounded, size: 19, color: Colors.white),
                         ),
                       ),
                     ],

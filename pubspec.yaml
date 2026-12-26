@@ -1,7 +1,7 @@
 name: changzhengji
-description: 长征机 (Loji) — CRT 动态横纹红线框挂画 + Telegram 风 + 语音输入/TTS 移动端应用
+description: 长征机 (Loji) — 硬核红色科幻终端风 AI 陪伴 / 文件任务 / 分段拟人聊天 / SSH 节点移动端应用
 publish_to: 'none'
-version: 3.0.0+3
+version: 4.0.0+4
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -15,15 +15,29 @@ dependencies:
   flutter_markdown: ^0.7.3+1
   speech_to_text: ^7.0.0
   flutter_tts: ^4.2.0
+  file_picker: ^8.1.4
+  path_provider: ^2.1.4
+  share_plus: ^10.1.0
+  dartssh2: ^2.9.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.1
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/app_icon.jpg"
+  adaptive_icon_background: "#0B0A0C"
+  adaptive_icon_foreground: "assets/icon/app_icon.jpg"
+  min_sdk_android: 21
 
 flutter:
   uses-material-design: true
   assets:
+    - assets/banner/hero_banner.jpg
     - assets/icon/app_icon.jpg
     - assets/bg/telegram_chat_bg.jpg
     - assets/portraits/loji_casual.jpg

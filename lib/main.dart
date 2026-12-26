@@ -28,7 +28,7 @@ class ChangZhengJiApp extends StatefulWidget {
 class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
   final _storage = LocalStorageService();
   final _client = DeepSeekClient();
-  final _nodeAdapter = SimulatedRemoteAdapter();
+  final _nodeAdapter = LiveSshNodeAdapter();
   final _voice = VoiceService();
   final _uuid = const Uuid();
 
@@ -76,15 +76,14 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
           : [
               TaskItem(
                 id: _uuid.v4(),
-                title: '配置 DeepSeek API 密钥并完成首次连通测试',
-                note: '在底部「链路」页填写 api.deepseek.com 与 Key',
+                title: '丢一个 txt/md/代码文件给征酱并让她回传结果',
                 priority: TaskPriority.high,
-                sector: '初始化调度',
+                sector: '文件任务',
                 createdAt: DateTime.now(),
               ),
               TaskItem(
                 id: _uuid.v4(),
-                title: '测试语音输入与自动 TTS 朗读',
+                title: '测试实时时间查询与分段拟人回复',
                 priority: TaskPriority.normal,
                 sector: '伴侣校准',
                 createdAt: DateTime.now(),
@@ -106,19 +105,19 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
               ),
               const RemoteAgentNode(
                 id: 'ssh-template',
-                name: '主力电脑 / DSH Remote（待配置）',
+                name: '主力电脑 / SSH 节点',
                 host: '192.168.1.100',
                 port: 22,
                 username: 'dev',
-                protocol: RemoteProtocol.dshRemote,
+                protocol: RemoteProtocol.ssh,
               ),
             ];
       _approvals = [
         ToolApprovalItem(
           id: 'appr-demo-1',
-          nodeName: '主力电脑 / DSH Remote',
+          nodeName: '主力电脑 / SSH 节点',
           command: 'git status && flutter analyze',
-          reason: '征酱请求检查远端项目工作区状态（示例核准单）',
+          reason: '征酱请求检查远端项目状态（核准后通过 dartssh2 执行）',
           riskLevel: 'LOW',
           createdAt: DateTime.now(),
         ),
@@ -143,7 +142,18 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
     );
   }
 
-  Future<void> _sendMessage(String text) async {
+  /// 提取 ```file:name.ext ... ``` 文件回传块
+  (String cleanText, String? fileName, String? fileContent) _extractFileBlock(String raw) {
+    final regex = RegExp(r'```file:([^\n]+)\n([\s\S]*?)```');
+    final match = regex.firstMatch(raw);
+    if (match == null) return (raw, null, null);
+    final name = match.group(1)?.trim();
+    final content = match.group(2)?.trimRight();
+    final cleaned = raw.replaceFirst(match.group(0)!, '').trim();
+    return (cleaned, name, content);
+  }
+
+  Future<void> _sendMessage(String text, {ChatAttachment? attachment}) async {
     final userMsg = ChatMessage(
       id: _uuid.v4(),
       role: 'user',
@@ -151,7 +161,14 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
       timestamp: DateTime.now(),
       outfit: _outfit,
       route: _route,
+      attachmentName: attachment?.name,
+      attachmentSummary: attachment?.sizeLabel,
     );
+
+    final promptForModel = attachment == null
+        ? text
+        : '$text\n\n[用户附带文件: ${attachment.name} (${attachment.sizeLabel})]\n```\n${attachment.textContent}\n```';
+
     setState(() {
       _messages = [..._messages, userMsg];
       _isGenerating = true;
@@ -159,35 +176,28 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
     await _storage.saveMessages(_messages);
 
     if (!_config.isConfigured) {
-      final reply = ChatMessage(
-        id: _uuid.v4(),
-        role: 'assistant',
-        content: '检测到尚未配置 API Key。\n\n请切换到 **「链路」** 页面填入你的 DeepSeek Key（或任意 OpenAI 兼容接口）后重试。\n\n// 离线模式下我先帮你守着终端。',
-        timestamp: DateTime.now(),
-        outfit: _outfit,
-        route: _route,
-      );
-      setState(() {
-        _messages = [..._messages, reply];
-        _isGenerating = false;
-      });
-      if (_voiceSettings.autoSpeak) {
-        await _voice.speak(reply.content, _voiceSettings);
+      final parts = ['检测到尚未配置 API Key。', '先到「链路」页填一下 Key 吧。', '// 离线状态下我先守着终端。'];
+      setState(() => _isGenerating = false);
+      for (final p in parts) {
+        if (!mounted) return;
+        setState(() {
+          _messages = [
+            ..._messages,
+            ChatMessage(
+              id: _uuid.v4(),
+              role: 'assistant',
+              content: p,
+              timestamp: DateTime.now(),
+              outfit: _outfit,
+              route: _route,
+            ),
+          ];
+        });
+        await Future.delayed(const Duration(milliseconds: 420));
       }
       await _storage.saveMessages(_messages);
       return;
     }
-
-    final assistantId = _uuid.v4();
-    final placeholder = ChatMessage(
-      id: assistantId,
-      role: 'assistant',
-      content: '',
-      timestamp: DateTime.now(),
-      outfit: _outfit,
-      route: _route,
-    );
-    setState(() => _messages = [..._messages, placeholder]);
 
     final systemPrompt = LojiPromptBuilder.buildSystemPrompt(
       route: _route,
@@ -195,9 +205,34 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
       earthOnline: _config.earthOnline,
       memoryPolicy: _memoryPolicy,
       memories: _memories,
+      splitMessages: _config.splitMessages,
     );
 
-    final historySnapshot = _messages.where((m) => m.id != assistantId).toList();
+    final historySnapshot = [
+      ..._messages.take(_messages.length - 1),
+      ChatMessage(
+        id: userMsg.id,
+        role: 'user',
+        content: promptForModel,
+        timestamp: userMsg.timestamp,
+      ),
+    ];
+
+    final assistantId = _uuid.v4();
+    setState(() {
+      _messages = [
+        ..._messages,
+        ChatMessage(
+          id: assistantId,
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime.now(),
+          outfit: _outfit,
+          route: _route,
+        ),
+      ];
+    });
+
     var accContent = '';
     var accReasoning = '';
 
@@ -210,20 +245,71 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
         accContent += chunk.contentDelta;
         accReasoning += chunk.reasoningDelta;
         if (!mounted) return;
+        final preview = accContent.replaceAll('|||', '\n\n');
         setState(() {
           final idx = _messages.indexWhere((m) => m.id == assistantId);
           if (idx != -1) {
             final updated = List<ChatMessage>.from(_messages);
             updated[idx] = updated[idx].copyWith(
-              content: accContent,
+              content: preview,
               reasoningContent: accReasoning,
             );
             _messages = updated;
           }
         });
       }
-      if (_voiceSettings.autoSpeak && accContent.trim().isNotEmpty) {
-        await _voice.speak(accContent, _voiceSettings);
+
+      // Extract any ```file:name.ext``` generated deliverable
+      final (cleanBody, fName, fContent) = _extractFileBlock(accContent);
+
+      // Split into natural multi-bubbles if enabled and contains `|||`
+      final rawSegments = _config.splitMessages && cleanBody.contains('|||')
+          ? cleanBody.split('|||').map((e) => e.trim()).where((e) => e.isNotEmpty).toList()
+          : [cleanBody.trim()];
+
+      if (rawSegments.isEmpty) rawSegments.add('……');
+
+      // Replace placeholder with first segment
+      if (mounted) {
+        setState(() {
+          final idx = _messages.indexWhere((m) => m.id == assistantId);
+          if (idx != -1) {
+            final updated = List<ChatMessage>.from(_messages);
+            updated[idx] = updated[idx].copyWith(
+              content: rawSegments.first,
+              reasoningContent: accReasoning,
+              generatedFileName: rawSegments.length == 1 ? fName : null,
+              generatedFileContent: rawSegments.length == 1 ? fContent : null,
+            );
+            _messages = updated;
+          }
+        });
+      }
+
+      // Append remaining segments sequentially with human-like delay
+      for (int i = 1; i < rawSegments.length; i++) {
+        await Future.delayed(const Duration(milliseconds: 520));
+        if (!mounted) return;
+        final isLast = i == rawSegments.length - 1;
+        setState(() {
+          _messages = [
+            ..._messages,
+            ChatMessage(
+              id: _uuid.v4(),
+              role: 'assistant',
+              content: rawSegments[i],
+              timestamp: DateTime.now(),
+              outfit: _outfit,
+              route: _route,
+              generatedFileName: isLast ? fName : null,
+              generatedFileContent: isLast ? fContent : null,
+            ),
+          ];
+        });
+      }
+
+      if (_voiceSettings.autoSpeak && cleanBody.trim().isNotEmpty) {
+        await _voice.speak(cleanBody.replaceAll('|||', ' '), _voiceSettings);
       }
     } catch (e) {
       if (!mounted) return;
@@ -239,11 +325,47 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
         }
       });
     } finally {
-      if (mounted) {
-        setState(() => _isGenerating = false);
-      }
+      if (mounted) setState(() => _isGenerating = false);
       await _storage.saveMessages(_messages);
     }
+  }
+
+  Widget _navItem(int idx, IconData icon, String label, Color accent) {
+    final active = _tabIndex == idx;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _tabIndex = idx),
+        child: Container(
+          height: 54,
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(
+                color: active ? accent : Colors.transparent,
+                width: 2.2,
+              ),
+            ),
+            color: active ? accent.withValues(alpha: 0.1) : Colors.transparent,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 19, color: active ? accent : RedTechTheme.textMuted),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 10,
+                  letterSpacing: 0.5,
+                  color: active ? Colors.white : RedTechTheme.textMuted,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.normal,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -269,6 +391,7 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
                     apiConfigured: _config.isConfigured,
                     autoSpeak: _voiceSettings.autoSpeak,
                     isListening: _isListening,
+                    modelName: _config.model,
                     onOutfitChanged: (o) {
                       setState(() => _outfit = o);
                       _storage.saveOutfit(o);
@@ -277,13 +400,11 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
                       setState(() => _route = r);
                       _storage.saveRoute(r);
                     },
-                    onSendQuick: _sendMessage,
+                    onSendQuick: (t, att) => _sendMessage(t, attachment: att),
                     onSpeakText: (t) => _voice.speak(t, _voiceSettings),
                     onToggleAutoSpeak: () {
                       setState(() {
-                        _voiceSettings = _voiceSettings.copyWith(
-                          autoSpeak: !_voiceSettings.autoSpeak,
-                        );
+                        _voiceSettings = _voiceSettings.copyWith(autoSpeak: !_voiceSettings.autoSpeak);
                       });
                     },
                     onToggleVoiceInput: _toggleVoiceInput,
@@ -296,7 +417,7 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
                     tasks: _tasks,
                     approvals: _approvals,
                     isGenerating: _isGenerating,
-                    onSend: _sendMessage,
+                    onSend: (t) => _sendMessage(t),
                     onClearChat: () {
                       setState(() => _messages = []);
                       _storage.saveMessages(_messages);
@@ -314,9 +435,7 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
                     },
                     onToggleTask: (id) {
                       setState(() {
-                        _tasks = _tasks
-                            .map((t) => t.id == id ? t.copyWith(done: !t.done) : t)
-                            .toList();
+                        _tasks = _tasks.map((t) => t.id == id ? t.copyWith(done: !t.done) : t).toList();
                       });
                       _storage.saveTasks(_tasks);
                     },
@@ -324,12 +443,22 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
                       setState(() => _tasks = _tasks.where((t) => t.id != id).toList());
                       _storage.saveTasks(_tasks);
                     },
-                    onDecideApproval: (id, state) {
+                    onDecideApproval: (id, state) async {
                       setState(() {
-                        _approvals = _approvals
-                            .map((a) => a.id == id ? a.copyWith(state: state) : a)
-                            .toList();
+                        _approvals = _approvals.map((a) => a.id == id ? a.copyWith(state: state) : a).toList();
                       });
+                      if (state == ApprovalState.approved) {
+                        final appr = _approvals.firstWhere((a) => a.id == id);
+                        final node = _nodes.firstWhere(
+                          (n) => n.name == appr.nodeName,
+                          orElse: () => _nodes.first,
+                        );
+                        final out = await _nodeAdapter.executeCommand(node, appr.command);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(out.length > 80 ? '${out.substring(0, 80)}...' : out)),
+                        );
+                      }
                     },
                   ),
                   ProtocolScreen(
@@ -356,11 +485,7 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
                       _storage.saveMemoryPolicy(p);
                     },
                     onAddMemory: (content) {
-                      final entry = MemoryEntry(
-                        id: _uuid.v4(),
-                        content: content,
-                        createdAt: DateTime.now(),
-                      );
+                      final entry = MemoryEntry(id: _uuid.v4(), content: content, createdAt: DateTime.now());
                       setState(() => _memories = [entry, ..._memories]);
                       _storage.saveMemories(_memories);
                     },
@@ -407,17 +532,22 @@ class _ChangZhengJiAppState extends State<ChangZhengJiApp> {
                   ),
                 ],
               ),
-              bottomNavigationBar: NavigationBar(
-                backgroundColor: RedTechTheme.surface,
-                indicatorColor: accent.withValues(alpha: 0.22),
-                selectedIndex: _tabIndex,
-                onDestinationSelected: (i) => setState(() => _tabIndex = i),
-                destinations: const [
-                  NavigationDestination(icon: Icon(Icons.auto_awesome_outlined), selectedIcon: Icon(Icons.auto_awesome), label: '伴侣舱'),
-                  NavigationDestination(icon: Icon(Icons.terminal_outlined), selectedIcon: Icon(Icons.terminal), label: '调度台'),
-                  NavigationDestination(icon: Icon(Icons.account_tree_outlined), selectedIcon: Icon(Icons.account_tree), label: '档案'),
-                  NavigationDestination(icon: Icon(Icons.settings_input_antenna_outlined), selectedIcon: Icon(Icons.settings_input_antenna), label: '链路'),
-                ],
+              bottomNavigationBar: SafeArea(
+                top: false,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: RedTechTheme.surface,
+                    border: Border(top: BorderSide(color: RedTechTheme.borderSoft)),
+                  ),
+                  child: Row(
+                    children: [
+                      _navItem(0, Icons.auto_awesome_outlined, '伴侣舱', accent),
+                      _navItem(1, Icons.terminal_outlined, '调度台', accent),
+                      _navItem(2, Icons.account_tree_outlined, '档案', accent),
+                      _navItem(3, Icons.settings_input_antenna_outlined, '链路', accent),
+                    ],
+                  ),
+                ),
               ),
             ),
     );

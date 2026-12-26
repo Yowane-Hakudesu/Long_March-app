@@ -33,6 +33,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _modelCtrl;
   late double _temp;
   late bool _stream;
+  late bool _splitMessages;
   bool _obscureKey = true;
   bool _testing = false;
   String? _testResult;
@@ -47,6 +48,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _modelCtrl = TextEditingController(text: widget.config.model);
     _temp = widget.config.temperature;
     _stream = widget.config.streamEnabled;
+    _splitMessages = widget.config.splitMessages;
   }
 
   @override
@@ -63,6 +65,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         model: _modelCtrl.text.trim(),
         temperature: _temp,
         streamEnabled: _stream,
+        splitMessages: _splitMessages,
       );
 
   Future<void> _test() async {
@@ -231,6 +234,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: const Text('流式响应（SSE）', style: TextStyle(fontSize: 13.5)),
                     value: _stream,
                     onChanged: (v) => setState(() => _stream = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeThumbColor: accent,
+                    title: const Text('分段拟人发送（多气泡）', style: TextStyle(fontSize: 13.5)),
+                    subtitle: const Text('将长回复拆成 2–3 条短消息间隔发出', style: TextStyle(fontSize: 11, color: RedTechTheme.textMuted)),
+                    value: _splitMessages,
+                    onChanged: (v) => setState(() => _splitMessages = v),
                   ),
                   const SizedBox(height: 8),
                   Row(

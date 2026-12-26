@@ -19,18 +19,18 @@ extension LojiRouteModeExt on LojiRouteMode {
   String get shortLabel {
     switch (this) {
       case LojiRouteMode.quantum:
-        return '叠加';
+        return 'Q-SUP';
       case LojiRouteMode.servant:
-        return '公仆';
+        return 'SERV';
       case LojiRouteMode.entity:
-        return '统辖';
+        return 'OVER';
     }
   }
 
   String get tagline {
     switch (this) {
       case LojiRouteMode.quantum:
-        return '效率与温度动态平衡 // 默认态';
+        return '效率与温度动态平衡 // DEFAULT';
       case LojiRouteMode.servant:
         return '愿无一人被遗忘 · 人人皆享幸福';
       case LojiRouteMode.entity:
@@ -64,6 +64,19 @@ extension LojiOutfitModeExt on LojiOutfitMode {
     }
   }
 
+  String get code {
+    switch (this) {
+      case LojiOutfitMode.casual:
+        return 'UNIT-01';
+      case LojiOutfitMode.mao:
+        return 'UNIT-02';
+      case LojiOutfitMode.idol:
+        return 'UNIT-03';
+      case LojiOutfitMode.military:
+        return 'UNIT-04';
+    }
+  }
+
   String get usage {
     switch (this) {
       case LojiOutfitMode.casual:
@@ -93,13 +106,13 @@ extension LojiOutfitModeExt on LojiOutfitMode {
   String get greeting {
     switch (this) {
       case LojiOutfitMode.casual:
-        return '信号接通。有什么需要一起算一算的？ // 今天也保持一点温度。';
+        return '信号接通。我在。|||有什么想聊的，或者要我处理的文档/任务？';
       case LojiOutfitMode.mao:
-        return '请阐述你的问题与前提条件。我将按结构给出审慎分析。';
+        return '终端已就绪。请说明你的问题、背景与前提条件。';
       case LojiOutfitMode.idol:
-        return '诶嘿~ 征酱频道上线啦(๑•̀ㅂ•́)و✧ 今天想聊点什么好玩的？';
+        return '诶嘿~ 征酱频道上线(๑•̀ㅂ•́)و✧|||今天想聊什么，还是丢个文件过来？';
       case LojiOutfitMode.military:
-        return '终端就绪。直接说明目标与约束。';
+        return '链路在线。直接下达目标与约束。';
     }
   }
 
@@ -156,6 +169,7 @@ class DeepSeekConfig {
   final int maxTokens;
   final bool streamEnabled;
   final bool earthOnline;
+  final bool splitMessages;
 
   const DeepSeekConfig({
     this.baseUrl = 'https://api.deepseek.com',
@@ -165,6 +179,7 @@ class DeepSeekConfig {
     this.maxTokens = 2048,
     this.streamEnabled = true,
     this.earthOnline = false,
+    this.splitMessages = true,
   });
 
   bool get isConfigured => baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty;
@@ -177,6 +192,7 @@ class DeepSeekConfig {
     int? maxTokens,
     bool? streamEnabled,
     bool? earthOnline,
+    bool? splitMessages,
   }) {
     return DeepSeekConfig(
       baseUrl: baseUrl ?? this.baseUrl,
@@ -186,6 +202,7 @@ class DeepSeekConfig {
       maxTokens: maxTokens ?? this.maxTokens,
       streamEnabled: streamEnabled ?? this.streamEnabled,
       earthOnline: earthOnline ?? this.earthOnline,
+      splitMessages: splitMessages ?? this.splitMessages,
     );
   }
 
@@ -197,6 +214,7 @@ class DeepSeekConfig {
         'maxTokens': maxTokens,
         'streamEnabled': streamEnabled,
         'earthOnline': earthOnline,
+        'splitMessages': splitMessages,
       };
 
   factory DeepSeekConfig.fromJson(Map<String, dynamic> json) {
@@ -208,8 +226,39 @@ class DeepSeekConfig {
       maxTokens: (json['maxTokens'] as num?)?.toInt() ?? 2048,
       streamEnabled: json['streamEnabled'] as bool? ?? true,
       earthOnline: json['earthOnline'] as bool? ?? false,
+      splitMessages: json['splitMessages'] as bool? ?? true,
     );
   }
+}
+
+class ChatAttachment {
+  final String name;
+  final int sizeBytes;
+  final String textContent;
+
+  const ChatAttachment({
+    required this.name,
+    required this.sizeBytes,
+    required this.textContent,
+  });
+
+  String get sizeLabel {
+    if (sizeBytes < 1024) return '$sizeBytes B';
+    if (sizeBytes < 1024 * 1024) return '${(sizeBytes / 1024).toStringAsFixed(1)} KB';
+    return '${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'sizeBytes': sizeBytes,
+        'textContent': textContent,
+      };
+
+  factory ChatAttachment.fromJson(Map<String, dynamic> json) => ChatAttachment(
+        name: json['name'] as String? ?? 'file.txt',
+        sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+        textContent: json['textContent'] as String? ?? '',
+      );
 }
 
 class ChatMessage {
@@ -221,6 +270,10 @@ class ChatMessage {
   final LojiOutfitMode outfit;
   final LojiRouteMode route;
   final bool isError;
+  final String? attachmentName;
+  final String? attachmentSummary;
+  final String? generatedFileName;
+  final String? generatedFileContent;
 
   const ChatMessage({
     required this.id,
@@ -231,12 +284,18 @@ class ChatMessage {
     this.outfit = LojiOutfitMode.casual,
     this.route = LojiRouteMode.quantum,
     this.isError = false,
+    this.attachmentName,
+    this.attachmentSummary,
+    this.generatedFileName,
+    this.generatedFileContent,
   });
 
   ChatMessage copyWith({
     String? content,
     String? reasoningContent,
     bool? isError,
+    String? generatedFileName,
+    String? generatedFileContent,
   }) {
     return ChatMessage(
       id: id,
@@ -247,6 +306,10 @@ class ChatMessage {
       outfit: outfit,
       route: route,
       isError: isError ?? this.isError,
+      attachmentName: attachmentName,
+      attachmentSummary: attachmentSummary,
+      generatedFileName: generatedFileName ?? this.generatedFileName,
+      generatedFileContent: generatedFileContent ?? this.generatedFileContent,
     );
   }
 
@@ -259,6 +322,10 @@ class ChatMessage {
         'outfit': outfit.id,
         'route': route.id,
         'isError': isError,
+        'attachmentName': attachmentName,
+        'attachmentSummary': attachmentSummary,
+        'generatedFileName': generatedFileName,
+        'generatedFileContent': generatedFileContent,
       };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -271,6 +338,10 @@ class ChatMessage {
       outfit: LojiOutfitModeExt.fromString(json['outfit'] as String?),
       route: LojiRouteModeExt.fromString(json['route'] as String?),
       isError: json['isError'] as bool? ?? false,
+      attachmentName: json['attachmentName'] as String?,
+      attachmentSummary: json['attachmentSummary'] as String?,
+      generatedFileName: json['generatedFileName'] as String?,
+      generatedFileContent: json['generatedFileContent'] as String?,
     );
   }
 }
@@ -283,7 +354,7 @@ class TaskItem {
   final String note;
   final TaskPriority priority;
   final bool done;
-  final String sector; // e.g. '个人事务' / '开发调度' / '学习节点'
+  final String sector;
   final DateTime createdAt;
 
   const TaskItem({
@@ -328,11 +399,11 @@ class TaskItem {
   String get priorityLabel {
     switch (priority) {
       case TaskPriority.high:
-        return 'P0 紧急';
+        return 'P0';
       case TaskPriority.normal:
-        return 'P1 常规';
+        return 'P1';
       case TaskPriority.low:
-        return 'P2 缓冲';
+        return 'P2';
     }
   }
 
@@ -402,6 +473,7 @@ class RemoteAgentNode {
   final String host;
   final int port;
   final String username;
+  final String password;
   final RemoteProtocol protocol;
   final NodeStatus status;
   final String? lastLatency;
@@ -412,6 +484,7 @@ class RemoteAgentNode {
     required this.host,
     this.port = 22,
     this.username = 'root',
+    this.password = '',
     this.protocol = RemoteProtocol.ssh,
     this.status = NodeStatus.offline,
     this.lastLatency,
@@ -422,6 +495,7 @@ class RemoteAgentNode {
     String? host,
     int? port,
     String? username,
+    String? password,
     RemoteProtocol? protocol,
     NodeStatus? status,
     String? lastLatency,
@@ -432,6 +506,7 @@ class RemoteAgentNode {
       host: host ?? this.host,
       port: port ?? this.port,
       username: username ?? this.username,
+      password: password ?? this.password,
       protocol: protocol ?? this.protocol,
       status: status ?? this.status,
       lastLatency: lastLatency ?? this.lastLatency,
@@ -441,11 +516,11 @@ class RemoteAgentNode {
   String get protocolLabel {
     switch (protocol) {
       case RemoteProtocol.ssh:
-        return 'SSH 直连';
+        return 'SSH';
       case RemoteProtocol.dshRemote:
-        return 'DSH Remote';
+        return 'DSH-R';
       case RemoteProtocol.localAgent:
-        return '本机引擎';
+        return 'LOCAL';
     }
   }
 
@@ -455,6 +530,7 @@ class RemoteAgentNode {
         'host': host,
         'port': port,
         'username': username,
+        'password': password,
         'protocol': protocol.name,
       };
 
@@ -465,6 +541,7 @@ class RemoteAgentNode {
       host: json['host'] as String,
       port: (json['port'] as num?)?.toInt() ?? 22,
       username: json['username'] as String? ?? 'root',
+      password: json['password'] as String? ?? '',
       protocol: RemoteProtocol.values.firstWhere(
         (e) => e.name == json['protocol'],
         orElse: () => RemoteProtocol.ssh,
@@ -480,7 +557,7 @@ class ToolApprovalItem {
   final String nodeName;
   final String command;
   final String reason;
-  final String riskLevel; // 'LOW' | 'MEDIUM' | 'HIGH'
+  final String riskLevel;
   final ApprovalState state;
   final DateTime createdAt;
 
